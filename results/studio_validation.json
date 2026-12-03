@@ -1,0 +1,23 @@
+{
+  "baseline_exergy_MW": {
+    "pump": 0.018801783896215698,
+    "turbine": 1.7796153514004744
+  },
+  "ideal_power_MW": 12.611483057622769,
+  "ideal_eff_pct": 39.41701950679103,
+  "sample_count": 140,
+  "feasible_count": 48,
+  "best": {
+    "params": {
+      "boiler": 4,
+      "condenser": 5,
+      "temp": 600,
+      "flow": 20,
+      "turbine": 95,
+      "pump": 90
+    },
+    "power": 27.029363469953495,
+    "eff": 38.25677761584953,
+    "dry": 0.9001882013329165
+  }
+}
