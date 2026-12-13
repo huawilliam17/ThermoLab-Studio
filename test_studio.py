@@ -26,7 +26,7 @@ if __name__=='__main__':
     p=dict(boiler=4,condenser=5,temp=600,flow=20,turbine=95,pump=90)
     rows,best=pressure_grid(p,step=5)
     assert len(rows)==140 and sum(z['feasible'] for z in rows)==48
-    assert best and all(g['passed'] for g in missions(best))
+    assert best and all(g['passed'] for g in missions(best)[:4])
     assert best['eff']==max(z['eff'] for z in rows if z['feasible'])
     assert all(z['params']['flow']==20 for z in rows)
     assert pressure_grid(p,min_power=100,step=5)[1] is None
@@ -35,4 +35,18 @@ if __name__=='__main__':
     assert 'Several controls changed' in interpretation(best,r)
     result={'baseline_exergy_MW':losses(r),'ideal_power_MW':i['power'],'ideal_eff_pct':i['eff'],'sample_count':len(rows),'feasible_count':sum(z['feasible'] for z in rows),'best':{k:best[k] for k in ('params','power','eff','dry')}}
     out=Path(__file__).parent/'results';(out/'studio_validation.json').write_text(json.dumps(result,indent=2));(out/'pressure_grid.csv').write_text(grid_csv(rows))
+    from mission_lab import DEFINITIONS, evaluate, attempt, attempts_csv, BALANCED
+    from studio_visuals import mission_board, performance_ribbon, state_profile
+    assert len(DEFINITIONS)==8
+    assert sum(g['passed'] for g in evaluate(solve()))==1
+    assert sum(g['passed'] for g in evaluate(solve(BALANCED)))==7
+    earned=set()
+    for name,_,_,_,preset in DEFINITIONS:
+        goals=evaluate(solve(preset)); assert next(g for g in goals if g['name']==name)['passed'],name
+        earned.update(g['name'] for g in goals if g['passed'])
+    assert len(earned)==8
+    assert 'Cooling-duty manager' in attempts_csv([attempt(solve(BALANCED),1)])
+    mission_board(evaluate(r)).to_json();performance_ribbon(r).to_json()
+    for prop in ('t','p','h','s'):state_profile(r,prop).to_json()
+    print('PASS: all eight missions individually achievable, history export and new charts.')
     print('PASS: baseline, scaling, ideal limit, exergy, SVG, 3 cycle plots, 6 sweeps, design grid, infeasible case, CSV and comparison.');print(json.dumps(result,indent=2))

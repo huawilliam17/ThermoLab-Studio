@@ -4,12 +4,14 @@ import streamlit.components.v1 as components
 import plotly.graph_objects as go
 from model import DEFAULT, BOUNDS, STUDIES, solve, sweep, missions
 from advanced import losses, pressure_grid, interpretation
+from mission_lab import DEFINITIONS, BALANCED, attempt, attempts_csv, values
+from studio_visuals import mission_board, performance_ribbon, state_profile
 from studio_visuals import (plant, cycle_plot, energy, sweep_plot, design_map,
                             pressure_map, comparison, csv_data, grid_csv, quality_label, style, CYAN, GOLD, GREEN)
 
 st.set_page_config(page_title='ThermoLab Studio | AME 310',page_icon='⚙️',layout='wide')
 st.markdown('''<style>
-.block-container{padding-top:2.2rem;max-width:1550px} [data-testid="stMetric"]{background:linear-gradient(125deg,#13263a,#0f1f32);border:1px solid #2c4056;border-radius:12px;padding:15px 17px} [data-testid="stMetricValue"]{color:#47d9e8;font-weight:650} [data-testid="stSidebar"]{border-right:1px solid #2c4056} h1,h2,h3{letter-spacing:-.025em} .eyebrow{color:#47d9e8;font-size:.77rem;letter-spacing:.18em;font-weight:700} .hero{padding:16px 0 6px} .hero h1{font-size:2.55rem;margin:0} .hero p{color:#91a6bc;margin-top:4px} .status{display:inline-block;padding:5px 10px;border:1px solid #42647a;border-radius:20px;color:#a5dbe3;font-size:.78rem} div[data-testid="stVerticalBlockBorderWrapper"]{border-color:#2c4056;border-radius:12px}
+.block-container{padding-top:2.2rem;max-width:1550px} [data-testid="stMetric"]{background:linear-gradient(125deg,#13263a,#0f1f32);border:1px solid #2c4056;border-radius:12px;padding:15px 17px} [data-testid="stMetricValue"]{color:#47d9e8;font-weight:650} [data-testid="stSidebar"]{border-right:1px solid #2c4056} h1,h2,h3{letter-spacing:-.025em} .eyebrow{color:#47d9e8;font-size:.77rem;letter-spacing:.18em;font-weight:700} .hero{padding:16px 0 6px} .hero h1{font-size:2.55rem;margin:0;background:linear-gradient(90deg,#e7eef9,#47d9e8);-webkit-background-clip:text;-webkit-text-fill-color:transparent} [data-testid="stMetric"]:hover{border-color:#47d9e8} [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p{font-size:.90rem} .hero p{color:#91a6bc;margin-top:4px} .status{display:inline-block;padding:5px 10px;border:1px solid #42647a;border-radius:20px;color:#a5dbe3;font-size:.78rem} div[data-testid="stVerticalBlockBorderWrapper"]{border-color:#2c4056;border-radius:12px}
 </style>''',unsafe_allow_html=True)
 LABELS={k:v[2] for k,v in STUDIES.items()}
 HINTS=dict(boiler='High-side pressure. Higher pressure can increase efficiency at the expense of exhaust quality.',condenser='Low-side pressure. Lower pressure increases expansion but may increase wetness.',temp='Superheated steam temperature at turbine inlet.',flow='Mass circulating per second; changes rates but not state properties.',turbine='Actual divided by isentropic turbine work.',pump='Isentropic divided by actual pump work.')
@@ -36,7 +38,7 @@ def hero(n,title,description):
     st.markdown(f'<div class="hero"><div class="eyebrow">THERMOLAB STUDIO / {n} &nbsp;·&nbsp; AME 310</div><h1>{title}</h1><p>{description}</p></div>',unsafe_allow_html=True)
 
 for key,value in DEFAULT.items():st.session_state.setdefault(key,value)
-for key,value in {'paused':False,'case_a':None,'case_b':None,'study':None,'grid':None,'attempts':0}.items():st.session_state.setdefault(key,value)
+for key,value in {'paused':False,'case_a':None,'case_b':None,'study':None,'grid':None,'attempts':0,'mission_log':[]}.items():st.session_state.setdefault(key,value)
 with st.sidebar:
     st.markdown('<div class="eyebrow">VIRTUAL POWER PLANT</div>',unsafe_allow_html=True)
     st.title('ThermoLab')
@@ -51,7 +53,7 @@ with st.sidebar:
 params={k:st.session_state[k] for k in DEFAULT}
 if not st.session_state.paused or 'display_result' not in st.session_state:st.session_state.display_result=calculate(params,True)
 r=st.session_state.display_result;base=calculate(DEFAULT)
-headers={'Control room':('01','Plant control room','Operate the cycle and observe the effect of every engineering decision.'),'Cycle explorer':('02','Thermodynamic cycle explorer','Inspect the states and overlay reversible component references.'),'Missions':('03','Engineering challenges','Meet simultaneous operating constraints, not arbitrary game points.'),'Comparison':('04','Scenario comparison','Capture, restore and compare two operating strategies.'),'Investigations':('05','Investigation laboratory','Isolate one independent variable while keeping five inputs fixed.'),'Design optimizer':('06','Constrained design space','Search a finite pressure grid for the highest-efficiency feasible sample.'),'Second-law lab':('07','Irreversibility laboratory','Quantify entropy generation and lost work in adiabatic devices.'),'Model & validation':('08','Model assurance','Trace the equations, assumptions and numerical residuals.')}
+headers={'Control room':('01','Plant control room','Operate the cycle and observe the effect of every engineering decision.'),'Cycle explorer':('02','Thermodynamic cycle explorer','Inspect the states and overlay reversible component references.'),'Missions':('03','Mission command center','Eight engineering challenges. Explore trade-offs, verify constraints and log operating decisions.'),'Comparison':('04','Scenario comparison','Capture, restore and compare two operating strategies.'),'Investigations':('05','Investigation laboratory','Isolate one independent variable while keeping five inputs fixed.'),'Design optimizer':('06','Constrained design space','Search a finite pressure grid for the highest-efficiency feasible sample.'),'Second-law lab':('07','Irreversibility laboratory','Quantify entropy generation and lost work in adiabatic devices.'),'Model & validation':('08','Model assurance','Trace the equations, assumptions and numerical residuals.')}
 hero(*headers[mode]);st.markdown(f'<span class="status">{"DISPLAY PAUSED" if st.session_state.paused else "● LIVE · IF97 ENGINE"}</span>',unsafe_allow_html=True)
 if st.session_state.paused:st.info('Display paused; results below reflect the last solved inputs. Resume to apply slider changes.')
 cols=st.columns(4)
@@ -73,6 +75,19 @@ if mode=='Control room':
         st.markdown('**Exhaust vapor fraction**');st.progress(float(r['dry']),text=f"{100*r['dry']:.2f}% vapor by mass")
         st.markdown(f"Liquid fraction: **{100*(1-r['dry']):.2f}%** · 90% vapor study threshold")
         st.markdown('**Component power**');c=st.columns(2);c[0].metric('Turbine',f"{r['turbineMW']:.2f} MW");c[1].metric('Pump draw',f"{r['pumpMW']:.3f} MW")
+    st.subheader('Component inspector')
+    left,right=st.columns([1,1.2])
+    with left:
+        device=st.selectbox('Inspect equipment',['Pump','Boiler','Turbine','Condenser'])
+        idx=['Pump','Boiler','Turbine','Condenser'].index(device)
+        a,b=r['states'][idx],r['states'][(idx+1)%4]
+        k,rate,desc=[('wp','pumpMW','Work input'),('qi','heat','Heat input'),('wt','turbineMW','Work output'),('qo','reject','Heat rejection')][idx]
+        st.metric(desc,f"{r[rate]:.3f} MW");st.caption(f"Specific transfer: {r[k]:.3f} kJ/kg")
+        st.dataframe([{'Property':'Pressure (MPa)','In':a['p'],'Out':b['p']},{'Property':'Temperature (°C)','In':a['t']-273.15,'Out':b['t']-273.15},{'Property':'Enthalpy (kJ/kg)','In':a['h'],'Out':b['h']},{'Property':'Entropy (kJ/kg K)','In':a['s'],'Out':b['s']}],hide_index=True,use_container_width=True)
+    with right:
+        prop=st.radio('State profile',['t','p','h','s'],format_func=lambda k:{'t':'Temperature','p':'Pressure','h':'Enthalpy','s':'Entropy'}[k],horizontal=True)
+        chart(state_profile(r,prop))
+    chart(performance_ribbon(r))
     st.subheader('Live state points');state_table(r)
     st.download_button('Export current case CSV',csv_data([r]),file_name='current_case.csv')
 
@@ -88,20 +103,41 @@ elif mode=='Cycle explorer':
     st.latex(r'\eta_t=(h_3-h_4)/(h_3-h_{4s})\qquad \eta_p=(h_{2s}-h_1)/(h_2-h_1)')
 
 elif mode=='Missions':
-    goals=missions(r);n=sum(g['passed'] for g in goals)
-    st.metric('Missions passed',f'{n}/4');st.progress(n/4,text=f'{n} of four engineering objectives satisfied')
-    hints=['Increase flow or turbine specific work.','Increase superheat or turbine efficiency; watch exhaust quality.','Increase superheat or condenser pressure; watch efficiency.','Use higher superheat and flow; balance pressures and efficiencies.']
-    for i in range(0,4,2):
-        for col,g,hint in zip(st.columns(2),goals[i:i+2],hints[i:i+2]):
+    goals=missions(r); n=sum(g['passed'] for g in goals); total=len(goals)
+    history=st.session_state.mission_log
+    earned={g['name'] for g in goals if any(row[g['name']] for row in history)}
+    c=st.columns(3);c[0].metric('Current case',f'{n}/{total}');c[1].metric('Verified across attempts',f'{len(earned)}/{total}');c[2].metric('Recorded attempts',len(history))
+    st.progress(n/total,text=f'{n} of {total} current targets satisfied')
+    st.caption('Challenges are separate operating assignments. Peak dispatch and cooling-duty targets may conflict; earn all eight across multiple recorded cases, not necessarily in one case.')
+    left,right=st.columns([1.1,1])
+    with left:
+        chart(mission_board(goals))
+    with right:
+        selected=st.selectbox('Select a mission to investigate',[g['name'] for g in goals])
+        g=next(g for g in goals if g['name']==selected)
+        st.subheader(g['name']);st.write(g['description'])
+        for check in g['checks']:
+            st.metric(check['label'],f"{check['actual']:.3f} {check['unit']}",f"{check['margin']:+.3f} margin",delta_color='normal')
+            st.caption(f"Target {check['relation']} {check['target']:g} {check['unit']} · {'PASS' if check['passed'] else 'NOT MET'}")
+        with st.expander('Engineering hint and verified example'):
+            st.write(g['hint']);st.caption('The example is a starting point; change controls to develop your own operating strategy.')
+            st.button('Load example for selected mission',on_click=load,args=(g['preset'],),use_container_width=True)
+    for i in range(0,total,2):
+        for col,g in zip(st.columns(2),goals[i:i+2]):
             with col:
                 with st.container(border=True):
-                    st.markdown(f"### {g['name']}");st.caption(g['goal']);st.progress(float(max(0,min(1,g['progress']))))
-                    if g['passed']:st.success('Target achieved')
-                    else:st.warning('Target not yet achieved')
-                    with st.expander('Engineering hint'):st.write(hint)
-    if st.button('Record an attempt'):
-        st.session_state.attempts+=1;st.toast(f'Attempt {st.session_state.attempts}: {n}/4 objectives')
-    st.caption(f"Recorded attempts: {st.session_state.attempts}. No score is based on arbitrary points.")
+                    st.markdown(f"**{i+goals[i:i+2].index(g)+1:02d} / {g['name']}**")
+                    st.caption(g['goal']);st.progress(float(max(0,min(1,g['progress']))))
+                    if g['passed']:st.success('Current case passes')
+                    else:st.warning('Current case not yet passing')
+                    st.caption('Recorded success' if g['name'] in earned else 'Not yet recorded')
+    if st.button('Record an attempt',type='primary',disabled=st.session_state.paused):
+        history.append(attempt(r,len(history)+1));st.rerun()
+    if history:
+        st.subheader('Mission log');st.dataframe(history,hide_index=True,use_container_width=True)
+        st.download_button('Export mission history CSV',attempts_csv(history),file_name='mission_history.csv')
+        if st.button('Clear mission history'):
+            st.session_state.mission_log=[];st.rerun()
     components.html(plant(r,not st.session_state.paused),height=475)
 
 elif mode=='Comparison':
@@ -175,8 +211,8 @@ else:
     st.caption('Mass continuity is imposed by the model. Energy closure is a numerical consistency check, not independent experimental validation.')
     st.subheader('Model scope');st.markdown('Steady state; pure water; adiabatic pump and turbine; negligible kinetic and potential energy changes; constant-pressure boiler and condenser; saturated liquid leaving condenser; no leakage, generator losses, pressure drops or dynamic equipment maps.')
     st.markdown('**Property engine:** restricted IAPWS-IF97 regions 1, 2 and 4. Phase-aware bisection recovers temperature from pressure and enthalpy or entropy; mixture states use saturation interpolation.')
-    st.subheader('Reproducible verification');st.write('Run `python validate.py` to reproduce 21 published reference-property checks, 64 range-corner tests, a rounded calculation, solver sensitivity, six sweeps and the original 432-case mission grid. Run `python test_studio.py` for upgraded numerical and chart tests.')
+    st.subheader('Reproducible verification');st.write('Run `python validate.py` to reproduce 21 published reference-property checks, 64 range-corner tests, a rounded calculation, solver sensitivity, six sweeps and the 432-case feasibility grid (original four criteria plus per-mission counts). Run `python test_studio.py` for upgraded numerical, eight-mission and chart tests.')
     from pathlib import Path
     p=Path(__file__).parent/'results'/'property_validation.csv'
     if p.exists():st.download_button('Download reference-property validation',p.read_bytes(),file_name='property_validation.csv')
-st.divider();st.caption('ThermoLab Studio · AME 310 · Educational steady-state Rankine-cycle model. Not for plant design or operational safety decisions.')
+st.divider();st.caption('ThermoLab Studio v2 · AME 310 · Educational steady-state Rankine-cycle model. Not for plant design or operational safety decisions.')

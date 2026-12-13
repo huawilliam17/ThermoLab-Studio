@@ -403,5 +403,15 @@
   "min_entropy": -1.061890575471125e-09,
   "max_mass": 0.0,
   "coarse_delta": 1.1587625969866622e-07,
-  "feasible": 34
+  "feasible": 34,
+  "mission_counts": {
+    "Dispatch operator": 432,
+    "Efficiency engineer": 227,
+    "Blade protection": 189,
+    "Balanced plant": 58,
+    "Peak dispatch": 8,
+    "Auxiliary power audit": 71,
+    "Cooling-duty manager": 0,
+    "Irreversibility investigator": 53
+  }
 }

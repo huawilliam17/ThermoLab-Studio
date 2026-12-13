@@ -31,4 +31,6 @@ def sweep(key,params=None):
     lo,hi,_=STUDIES[key]; a=DEFAULT.copy(); a.update(params or {})
     return [solve({**a,key:lo+(hi-lo)*i/12}) for i in range(13)]
 def missions(r):
-    return [dict(name='Dispatch operator',goal='Net power ≥ 10 MW',passed=r['power']>=10,progress=r['power']/10),dict(name='Efficiency engineer',goal='Thermal efficiency ≥ 35%',passed=r['eff']>=35,progress=r['eff']/35),dict(name='Blade protection',goal='Exit vapor fraction ≥ 0.90 (or superheated)',passed=r['dry']>=.9,progress=r['dry']/.9),dict(name='Balanced plant',goal='≥ 12 MW, ≥ 34% efficiency, vapor fraction ≥ 0.90',passed=r['power']>=12 and r['eff']>=34 and r['dry']>=.9,progress=min(r['power']/12,r['eff']/34,r['dry']/.9))]
+    """Compatibility entry point for the expanded mission laboratory."""
+    from mission_lab import evaluate
+    return evaluate(r)

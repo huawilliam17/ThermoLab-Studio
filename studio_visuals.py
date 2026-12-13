@@ -20,8 +20,8 @@ def plant(r,animate=True):
             for delay in (0,1.5,3):
                 motion+=f'<circle r="4" fill="{col}" opacity=".95"><animateMotion path="{path}" dur="4.5s" begin="-{delay}s" repeatCount="indefinite"/></circle>'
     def state(n,x,y):
-        a=z[n-1]; return f'<g transform="translate({x} {y})"><rect width="164" height="50" rx="7" fill="#0c1929" stroke="#38506a"/><circle cx="18" cy="16" r="10" fill="#263e55"/><text x="18" y="20" text-anchor="middle" fill="#fff" font-size="12">{n}</text><text x="34" y="20" font-size="13" fill="#e7eef9">{a["p"]:g} MPa</text><text x="34" y="38" font-size="12" fill="#91a6bc">{a["t"]-273.15:.1f} °C</text></g>'
-    return f'''<!doctype html><html><body style="margin:0;background:{BG}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" width="100%" style="display:block;max-height:470px" role="img" aria-label="Live Rankine cycle process flow">
+        a=z[n-1]; return f'<g class="state-card" transform="translate({x} {y})"><title>State {n}: {a["phase"]}; enthalpy {a["h"]:.2f} kJ/kg; entropy {a["s"]:.4f} kJ/kg K</title><rect width="164" height="50" rx="7" fill="#0c1929" stroke="#38506a"/><circle cx="18" cy="16" r="10" fill="#263e55"/><text x="18" y="20" text-anchor="middle" fill="#fff" font-size="12">{n}</text><text x="34" y="20" font-size="13" fill="#e7eef9">{a["p"]:g} MPa</text><text x="34" y="38" font-size="12" fill="#91a6bc">{a["t"]-273.15:.1f} °C</text></g>'
+    return f'''<!doctype html><html><head><style>.state-card{{cursor:help}} .state-card:hover rect{{stroke:{CYAN};stroke-width:2.5}} @media(prefers-reduced-motion:reduce){{circle:has(animateMotion){{display:none}}}}</style></head><body style="margin:0;background:{BG}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" width="100%" style="display:block;max-height:470px" role="img" aria-label="Live Rankine cycle process flow">
     <defs><pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#24374a" stroke-width=".6"/></pattern><linearGradient id="steel" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#587187"/><stop offset=".45" stop-color="#243e57"/><stop offset="1" stop-color="#13263a"/></linearGradient><linearGradient id="heat" x1="0" x2="1"><stop stop-color="#53351e"/><stop offset="1" stop-color="#a15f32"/></linearGradient><linearGradient id="water" x1="0" x2="1"><stop stop-color="#153b51"/><stop offset="1" stop-color="#22627a"/></linearGradient><marker id="hot" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="{GOLD}"/></marker><marker id="cold" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="{CYAN}"/></marker></defs>
     <rect width="1000" height="470" rx="16" fill="{BG}"/><rect x="1" y="1" width="998" height="468" rx="16" fill="url(#grid)" stroke="#24374a"/>
     <g font-family="Arial,sans-serif" fill="{WHITE}"><text x="26" y="29" font-size="12" letter-spacing="2" fill="{CYAN}">01 / PROCESS FLOW • STEADY STATE</text><text x="974" y="29" text-anchor="end" font-size="12" fill="{MUTED}">WATER / IF97  •  {p['flow']:g} kg/s</text>
@@ -102,3 +102,28 @@ def grid_csv(rows):
     w=csv.DictWriter(out,fieldnames=fields); w.writeheader()
     for r in rows:w.writerow({k:r['params'][k] if k in r['params'] else r[k] for k in fields})
     return out.getvalue()
+
+
+def mission_board(goals):
+    """Worst constraint progress; bars cap at 120% for legibility, hover gives exact ratios."""
+    f=go.Figure()
+    names=[g['name'] for g in goals][::-1]; ratios=[100*g['progress'] for g in goals][::-1]
+    f.add_bar(y=names,x=[min(120,max(0,v)) for v in ratios],orientation='h',marker_color=[GREEN if g['passed'] else GOLD for g in goals[::-1]],customdata=[[v,g['goal']] for v,g in zip(ratios,goals[::-1])],hovertemplate='%{y}<br>Worst target ratio: %{customdata[0]:.1f}%<br>%{customdata[1]}<extra></extra>')
+    f.add_vline(x=100,line_dash='dash',line_color=WHITE,annotation_text='Target')
+    f.update_xaxes(title='Target attainment (%) · 100 = pass',range=[0,125]);f.update_yaxes(automargin=True)
+    return style(f,390)
+
+
+def performance_ribbon(r):
+    """Energy budget as a stacked horizontal chart, with explicit gross and net labels."""
+    f=go.Figure()
+    for name,val,color in [('Net shaft output',r['power'],CYAN),('Condenser rejection',r['reject'],'#718cbb')]:
+        f.add_bar(y=['Boiler heat input'],x=[val],orientation='h',name=name,marker_color=color,text=[f'{val:.2f} MW'],textposition='inside',hovertemplate='%{x:.3f} MW<extra>'+name+'</extra>')
+    f.update_layout(barmode='stack',showlegend=True);f.update_xaxes(title='Energy rate (MW)',rangemode='tozero');return style(f,205)
+
+
+def state_profile(r,property_key='t'):
+    labels={'t':('Temperature (°C)',-273.15),'p':('Pressure (MPa)',0),'h':('Enthalpy (kJ/kg)',0),'s':('Entropy (kJ/kg K)',0)}
+    title,offset=labels[property_key]; z=r['states']
+    f=go.Figure(go.Scatter(x=['1 · Condenser exit','2 · Pump exit','3 · Boiler exit','4 · Turbine exit','1 · Condenser exit'],y=[a[property_key]+offset for a in z+[z[0]]],mode='lines+markers',marker=dict(size=12,color=[CYAN,CYAN,GOLD,GOLD,CYAN]),line=dict(color=MUTED,width=2),hovertemplate='%{x}<br>%{y:.3f}<extra></extra>'))
+    f.update_yaxes(title=title,type='log' if property_key=='p' else 'linear');f.update_xaxes(tickangle=-15);return style(f,320)

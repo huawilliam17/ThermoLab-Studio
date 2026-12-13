@@ -22,11 +22,13 @@ def run():
     assert all(0<r['eff']<100 and r['power']>0 and r['sgen_p']>=-1e-5 and r['sgen_t']>=-1e-5 for r in cases)
     assert all(abs(r['res'])<1e-4 for r in cases)
     # Grid search is a reproducible feasibility check, not a global optimizer.
-    feasible=[]
+    feasible=[]; mission_counts={g["name"]:0 for g in missions(base)}
     for p,pc,t,et in itertools.product([4,6,8,10,12,15],[5,10,20,30,40,50],[500,550,600],[85,90,95,100]):
         r=solve(dict(boiler=p,condenser=pc,temp=t,turbine=et,flow=20,pump=90))
-        if all(m['passed'] for m in missions(r)): feasible.append(r)
-    best=max(feasible,key=lambda r:r['eff']); assert all(m['passed'] for m in missions(best))
+        goals=missions(r)
+        for goal in goals: mission_counts[goal['name']]+=int(goal['passed'])
+        if all(m['passed'] for m in goals[:4]): feasible.append(r)
+    best=max(feasible,key=lambda r:r['eff']); assert all(m['passed'] for m in missions(best)[:4])
     for k in STUDIES:
         rows=sweep(k); columns=list(DEFAULT)+['eff','power','dry','wt','wp','qi','qo','res']
         with open(OUT/f'{k}_sweep.csv','w',newline='') as file:
@@ -34,6 +36,6 @@ def run():
             for r in rows: writer.writerow([r['params'][j] for j in DEFAULT]+[r[j] for j in columns[len(DEFAULT):]])
     with open(OUT/'property_validation.csv','w',newline='') as file:
         w=csv.DictWriter(file,fieldnames=checks[0]); w.writeheader(); w.writerows(checks)
-    summary=dict(base=base,ideal=ideal,hand=hand,best=best,checks=checks,corners=len(cases),max_energy=max(abs(r['res']) for r in cases),min_entropy=min(min(r['sgen_p'],r['sgen_t']) for r in cases),max_mass=max(abs(r['mass_res']) for r in cases),coarse_delta=abs(base['power']-coarse['power']),feasible=len(feasible))
+    summary=dict(base=base,ideal=ideal,hand=hand,best=best,checks=checks,corners=len(cases),max_energy=max(abs(r['res']) for r in cases),min_entropy=min(min(r['sgen_p'],r['sgen_t']) for r in cases),max_mass=max(abs(r['mass_res']) for r in cases),coarse_delta=abs(base['power']-coarse['power']),feasible=len(feasible),mission_counts=mission_counts)
     (OUT/'validation.json').write_text(json.dumps(summary,indent=2)); print('PASS:',len(checks),'property checks;',len(cases),'corner cases;',len(feasible),'feasible mission cases. Best:',best['params'],best['eff'],best['power'],best['dry']); return summary
 if __name__=='__main__':run()
